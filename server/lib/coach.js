@@ -7,7 +7,9 @@
 // The same SENTINEL_URL and SENTINEL_API_KEY as the summary push (lib/sentinel.js).
 // The nutritionist (2026-10-20) is the same call to /v1/selfhub/nutritionist: callNutritionist.
 
-const TIMEOUT_MS = 5 * 60 * 1000; // a full week takes a minute or two
+// Nov 25 ("Why is workout planner not working"): on DeepSeek V4 Pro a week takes several minutes (each round 1-2 min, with look-ups
+// and the rule checks), past the 5 minutes this allowed. The plans run in the background, so 12 (Railway holds a request 15).
+const TIMEOUT_MS = 12 * 60 * 1000;
 
 class CoachError extends Error { constructor(status, message) { super(message); this.status = status; } }
 
