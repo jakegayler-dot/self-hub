@@ -294,6 +294,21 @@ const COLLECTIONS = [
     },
   },
   {
+    name: 'climbs',
+    description: 'Climbing sessions (Nov 25): where, style (boulder, top rope, auto belay, lead, outdoor, board, hangboard), minutes, each problem or route tried (grade on the V scale or 5.x, attempts, sent), the hardest sent and tried, RPE, why it ended (e.g. grip gave out), notes. They count on the figure and in the recovery rules as forearm, lat and biceps work.',
+    kind: 'log',
+    dated: true,
+    search: ['place', 'style', 'notes', 'ended_because'],
+    custom: {},
+    fields: ['id', 'date', 'place', 'style', 'minutes', 'problems', 'hardest_sent', 'hardest_tried', 'rpe', 'ended_because', 'notes'],
+    async load({ pool }) {
+      return (await rowsOf(pool, 'SELECT * FROM fitness_climbs ORDER BY entry_date ASC, id ASC')).map((r) => ({
+        id: r.id, date: ymd(r.entry_date), place: r.place, style: r.style, minutes: num(r.minutes), problems: r.problems || [],
+        hardest_sent: r.hardest_sent, hardest_tried: r.hardest_tried, rpe: num(r.rpe), ended_because: r.ended_because, notes: r.notes,
+      }));
+    },
+  },
+  {
     name: 'gymnastics',
     description: 'Bodyweight / calisthenics sets (push-ups, pull-ups, HSPU, toes-to-bar, handstand walk…) as reps, with pattern and notes.',
     kind: 'log',

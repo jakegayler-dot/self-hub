@@ -70,6 +70,8 @@
   // about five minutes works. Null when the name isn't one of these.
   function conditioningMuscles(name) {
     var s = String(name || '').toLowerCase();
+    // Climbing (Nov 25): grip first, then the pulling muscles (lib/climbing.js asConditioning, a set per 5 minutes at the wall).
+    if (/climb|boulder|hangboard/.test(s) && !/rope climb|stair/.test(s)) return { forearms: 1, lats: 0.75, biceps: 0.5, midback: 0.25, abs: 0.25 };
     if (/ski.?erg|\bski\b/.test(s)) return { lats: 1, triceps: 0.5, abs: 0.5 };
     if (/row|erg\b|c2/.test(s) && !/barbell|db|dumbbell|kb|kettlebell|ring|seal|pendlay|cable|bent|upright|renegade/.test(s)) {
       return { quads: 0.5, glutes: 0.25, hamstrings: 0.25, lowerback: 0.25, lats: 0.5, midback: 0.5, biceps: 0.25 };

@@ -171,6 +171,8 @@ async function buildSummary(pool, now = new Date()) {
       pool.query('SELECT entry_date, movement, duration_seconds FROM fitness_conditioning WHERE entry_date >= $1 AND entry_date <= $2', span),
       pool.query('SELECT workout_date, status, body FROM fitness_workouts WHERE workout_date >= $1 AND workout_date <= $2', span),
     ]);
+    const climbs = await pool.query('SELECT entry_date, style, minutes, problems, hardest_sent, hardest_tried, ended_because FROM fitness_climbs WHERE entry_date >= $1 AND entry_date <= $2', span).catch(() => ({ rows: [] }));
+    cond.rows.push(...require('./climbing').asConditioning(climbs.rows)); // climbing counts on the figure (Nov 25)
     out.summary.figure = figure.buildFigure({ profile: prof.rows[0], measurements, lifts: data.lifts, gymnastics: gym.rows, week: wk, today,
       // A past session he logged part of is over, so its metcon counts (lib/recovery.js).
       more: { conditioning: cond.rows, workouts: wos.rows.map((w) => ({ ...w, status: effectiveStatus(w.status, String(w.workout_date instanceof Date ? w.workout_date.toISOString() : w.workout_date).slice(0, 10), loggedCount(typeof w.body === 'string' ? JSON.parse(w.body) : w.body), today) })) } });

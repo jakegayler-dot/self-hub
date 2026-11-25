@@ -1018,6 +1018,27 @@ a.trk-btn{text-decoration:none;display:inline-block}
         <button class="trk-btn primary" id="cdSubmit">Log entry</button>
         <div class="trk-err" id="cdErr">Enter a date, movement, and a distance or duration.</div>
       </div>
+      <div class="trk-sec" data-log="climbing">
+        <h2>Climbing</h2>
+        <p class="trk-note" style="margin-bottom:10px">A session at the wall: how long, each problem or route you tried (V4, 5.10a, or the gym's colour), whether you sent it, and why you stopped. It counts on the figure and in your recovery as forearm, lat and biceps work.</p>
+        <div class="trk-row">
+          <div class="trk-field"><label>Date</label><input type="date" id="clDate"></div>
+          <div class="trk-field"><label>Where</label><input type="text" id="clPlace" placeholder="Grip It"></div>
+          <div class="trk-field"><label>Style</label><select id="clStyle"><option value="boulder">Bouldering</option><option value="top rope">Top rope</option><option value="auto belay">Auto belay</option><option value="lead">Lead</option><option value="board">Board</option><option value="hangboard">Hangboard</option><option value="outdoor boulder">Outdoor boulder</option><option value="outdoor route">Outdoor route</option></select></div>
+        </div>
+        <div class="trk-row">
+          <div class="trk-field"><label>Minutes</label><input type="number" id="clMinutes" min="1" max="600" placeholder="45"></div>
+          <div class="trk-field"><label>How hard (RPE 1-10)</label><input type="number" id="clRpe" min="1" max="10" step="0.5" placeholder="8"></div>
+          <div class="trk-field" style="flex:2"><label>Why you stopped (optional)</label><input type="text" id="clEnded" placeholder="grip gave out, time, skin"></div>
+        </div>
+        <div id="clProblems"></div>
+        <button class="trk-btn" id="clAdd" type="button" style="margin-bottom:10px">+ Add a problem or route</button>
+        <div class="trk-row">
+          <div class="trk-field" style="flex:1"><label>Notes (optional)</label><input type="text" id="clNotes" placeholder="crimpy overhang, warm-up on V1s"></div>
+        </div>
+        <button class="trk-btn primary" id="clSubmit">Log session</button>
+        <div class="trk-err" id="clErr">Enter a date and the minutes, or at least one problem with its grade.</div>
+      </div>
       <div class="trk-sec" data-log="gymnastics">
         <h2>Gymnastics / calisthenics</h2>
         <p class="trk-note" style="margin-bottom:10px">Bodyweight-only movements — no load field. Once you add external load to something like pull-ups, log it under Lift instead.</p>
@@ -1116,6 +1137,11 @@ a.trk-btn{text-decoration:none;display:inline-block}
       <div class="trk-sec"><h2>Conditioning log</h2>
         <div class="trk-log"><table id="cdTable"><thead><tr>
           <th>Date</th><th>Movement</th><th>Distance</th><th>Duration</th><th>Pace</th><th>Notes</th><th></th>
+        </tr></thead><tbody></tbody></table></div>
+      </div>
+      <div class="trk-sec"><h2>Climbing log</h2>
+        <div class="trk-log"><table id="clTable"><thead><tr>
+          <th>Date</th><th>Where</th><th>Style</th><th>Time</th><th>Tried</th><th>Hardest sent</th><th>Stopped</th><th>Notes</th><th></th>
         </tr></thead><tbody></tbody></table></div>
       </div>
       <div class="trk-sec"><h2>Gymnastics log</h2>
@@ -1243,7 +1269,7 @@ a.trk-btn{text-decoration:none;display:inline-block}
   window.addEventListener('hashchange', openFromHash);
   window.addEventListener('load', openFromHash);
 
-  ['bwDate','liftDate','bmDate','msDate','cdDate','gymDate'].forEach(function(id){ document.getElementById(id).value = todayISO(); });
+  ['bwDate','liftDate','bmDate','msDate','cdDate','clDate','gymDate'].forEach(function(id){ document.getElementById(id).value = todayISO(); });
 
   // ---- log handlers ----
   document.getElementById('bwSubmit').addEventListener('click', async function(){
@@ -1455,6 +1481,7 @@ a.trk-btn{text-decoration:none;display:inline-block}
     { k:'lift', label:'Lift', group:'training', words:'weights barbell squat bench deadlift press clean snatch jerk row curl' },
     { k:'gymnastics', label:'Gymnastics', group:'training', words:'pull-up pullup dip toes muscle-up hspu handstand push-up' },
     { k:'conditioning', label:'Conditioning', group:'training', words:'row run bike ski swim ruck erg cardio' },
+    { k:'climbing', label:'Climbing', group:'training', words:'climb climbing boulder bouldering rope wall grip gym grade' },
     { k:'benchmark', label:'Benchmark WOD', group:'training', words:'wod fran grace murph metcon karen wall ball wallball wall-ball test' },
     { k:'open', label:'CrossFit Open', group:'training', words:'open rank leaderboard' },
     { k:'body', label:'Bodyweight / body fat', group:'body', words:'weight scale bf fat' }
@@ -1571,6 +1598,37 @@ a.trk-btn{text-decoration:none;display:inline-block}
     }catch(e){ toast('Could not save: '+e.message); }
   });
 
+  // ---- climbing (Nov 25) ----
+  function clProblemRow(){
+    var row=document.createElement('div'); row.className='trk-row cl-problem';
+    row.innerHTML='<div class="trk-field"><label>Grade</label><input type="text" class="clGrade" placeholder="V4"></div>'+
+      '<div class="trk-field"><label>Attempts</label><input type="number" class="clAttempts" min="1" max="99" placeholder="3"></div>'+
+      '<div class="trk-field"><label>Sent?</label><select class="clSent"><option value="0">Not yet</option><option value="1">Sent</option></select></div>'+
+      '<div class="trk-field" style="flex:0 0 auto;min-width:0;align-self:flex-end"><button type="button" class="trk-del" aria-label="Remove">&times;</button></div>';
+    row.querySelector('.trk-del').addEventListener('click', function(){ row.remove(); });
+    document.getElementById('clProblems').appendChild(row);
+  }
+  document.getElementById('clAdd').addEventListener('click', clProblemRow);
+  clProblemRow();
+  document.getElementById('clSubmit').addEventListener('click', async function(){
+    var d=document.getElementById('clDate').value;
+    var minutes=document.getElementById('clMinutes').value;
+    var problems=Array.prototype.map.call(document.querySelectorAll('#clProblems .cl-problem'), function(r){
+      return { grade:r.querySelector('.clGrade').value.trim(), attempts:r.querySelector('.clAttempts').value||null, sent:r.querySelector('.clSent').value==='1' };
+    }).filter(function(p){ return p.grade; });
+    var err=document.getElementById('clErr');
+    if(!d || (!minutes && !problems.length)){ err.style.display='block'; return; }
+    err.style.display='none';
+    try{
+      await api('POST','/climbs',{ entry_date:d, place:document.getElementById('clPlace').value.trim()||null, style:document.getElementById('clStyle').value,
+        minutes:minutes||null, rpe:document.getElementById('clRpe').value||null, ended_because:document.getElementById('clEnded').value.trim()||null,
+        notes:document.getElementById('clNotes').value.trim()||null, problems:problems });
+      ['clMinutes','clRpe','clEnded','clNotes'].forEach(function(id){ document.getElementById(id).value=''; });
+      document.getElementById('clProblems').innerHTML=''; clProblemRow();
+      await refresh(); toast('Logged');
+    }catch(e){ toast('Could not save: '+e.message); }
+  });
+
 
 
   document.getElementById('phaseSubmit').addEventListener('click', async function(){
@@ -1629,6 +1687,7 @@ a.trk-btn{text-decoration:none;display:inline-block}
       api('GET','/profile'), api('GET','/bodyweight'), api('GET','/lifts'), api('GET','/benchmarks'), api('GET','/summary'), Promise.resolve([]), api('GET','/measurements'), api('GET','/benchmark-lifts'), api('GET','/conditioning'), api('GET','/gymnastics'), api('GET','/percentiles?date='+localISO()), api('GET','/open-results'),
       api('GET','/workouts?from='+localISO(new Date(Date.now()-13*86400000))).catch(function(){ return []; })
     ]);
+    cache.climbs = await api('GET','/climbs').catch(function(){ return []; });
     cache.profile=results[0]; cache.bodyweight=results[1]; cache.lifts=results[2]; cache.benchmarks=results[3]; cache.summary=results[4]; cache.coachNotes=results[5]; cache.measurements=results[6]; cache.benchmarkLifts=results[7]; cache.conditioning=results[8]; cache.gymnastics=results[9]; cache.percentiles=results[10]; cache.open=results[11]; cache.recentWorkouts=results[12];
     render();
   }
@@ -1738,10 +1797,17 @@ a.trk-btn{text-decoration:none;display:inline-block}
   // (Jake, Oct 31): each set counts in full the day it's done and fades evenly to nothing over 7 days, the time he
   // gives a muscle to recover fully. load 0 = fresh (yellow); 6 or more (a hard session's sets, today) = deep red.
   var RECOVERY_DAYS = 7;
+  // Climbing sessions as training time (Nov 25; the server's lib/climbing.js asConditioning): grip and pull, a set a 5 minutes.
+  function condWithClimbs(){
+    return (cache.conditioning||[]).concat((cache.climbs||[]).map(function(c){
+      var tries=(c.problems||[]).reduce(function(t,p){ return t+(p.attempts||1); },0);
+      return { entry_date:c.entry_date, movement:'Climbing ('+(c.style||'boulder')+')', duration_seconds:(Number(c.minutes)||Math.max(1,tries)*4)*60 };
+    }));
+  }
   function muscleWeek(){
     var sets={}, from={}, load={}, last={};
     var today = Date.parse(localISO()+'T00:00:00Z');
-    SelfHubFigure.credits({ lifts: cache.lifts, gymnastics: cache.gymnastics, conditioning: cache.conditioning||[], workouts: cache.recentWorkouts||[] }).forEach(function(c){
+    SelfHubFigure.credits({ lifts: cache.lifts, gymnastics: cache.gymnastics, conditioning: condWithClimbs(), workouts: cache.recentWorkouts||[] }).forEach(function(c){
       var age=Math.round((today-Date.parse(c.date+'T00:00:00Z'))/86400000);
       var m=c.muscles, wk=weekIndexOf(c.date)===0, fresh=age>=0 && age<RECOVERY_DAYS;
       Object.keys(m).forEach(function(g){
@@ -1752,7 +1818,7 @@ a.trk-btn{text-decoration:none;display:inline-block}
       });
     });
     // Too much (Nov 5): over ~11 sets in one day, or not recovered (lib/figure.js overworked).
-    var over = SelfHubFigure.overworked(cache.lifts, cache.gymnastics, localISO(), { conditioning: cache.conditioning||[], workouts: cache.recentWorkouts||[] });
+    var over = SelfHubFigure.overworked(cache.lifts, cache.gymnastics, localISO(), { conditioning: condWithClimbs(), workouts: cache.recentWorkouts||[] });
     return {sets:sets, from:from, load:load, last:last, over:over};
   }
 
@@ -2645,6 +2711,10 @@ a.trk-btn{text-decoration:none;display:inline-block}
       var pace = (x.distance_m!=null && x.duration_seconds!=null) ? fmtDuration(x.duration_seconds/(Number(x.distance_m)/1000))+'/km' : '—';
       return [fmtDate(x.entry_date), x.movement, dist, dur, pace, x.notes||'—'];
     }, 'conditioning');
+    fillTable('clTable', (cache.climbs||[]).slice().reverse(), function(x){
+      var tried=(x.problems||[]).map(function(p){ return esc(p.grade)+(p.sent?' (sent)':'')+(p.attempts>1?' x'+p.attempts:''); }).join(', ');
+      return [fmtDate(x.entry_date), esc(x.place||'-'), esc(x.style), x.minutes? x.minutes+' min':'-', tried||esc(x.hardest_tried||'-'), esc(x.hardest_sent||'-'), esc(x.ended_because||'-'), esc(x.notes||'-')];
+    }, 'climbs');
     var gymFilterVal = document.getElementById('gymLogFilter').value;
     var gymRows = cache.gymnastics.slice().reverse();
     if(gymFilterVal !== '__all__'){ gymRows = gymRows.filter(function(x){ return x.movement===gymFilterVal; }); }

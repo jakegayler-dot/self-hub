@@ -296,6 +296,27 @@ router.delete('/conditioning/:id', async (req, res) => {
   res.status(204).end();
 });
 
+// ---- climbing (Nov 25, lib/climbing.js): a session a row; counts on the figure and in recovery as forearm, lat and biceps work ----
+router.get('/climbs', async (req, res) => {
+  const { rows } = await pool.query('SELECT id, entry_date, place, style, minutes, problems, hardest_sent, hardest_tried, rpe, ended_because, notes FROM fitness_climbs ORDER BY entry_date ASC, id ASC');
+  res.json(rows.map((r) => ({ ...r, rpe: r.rpe == null ? null : Number(r.rpe) })));
+});
+router.post('/climbs', async (req, res) => {
+  const { checkClimb } = require('../lib/climbing');
+  const { errors, row } = checkClimb(req.body || {});
+  if (errors.length) return res.status(400).json({ error: errors.join('; ') });
+  const { rows } = await pool.query(
+    `INSERT INTO fitness_climbs (entry_date, place, style, minutes, problems, hardest_sent, hardest_tried, rpe, ended_because, notes)
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10) RETURNING id, entry_date, place, style, minutes, problems, hardest_sent, hardest_tried, rpe, ended_because, notes`,
+    [row.entry_date, row.place, row.style, row.minutes, JSON.stringify(row.problems), row.hardest_sent, row.hardest_tried, row.rpe, row.ended_because, row.notes]
+  );
+  res.status(201).json(rows[0]);
+});
+router.delete('/climbs/:id', async (req, res) => {
+  await pool.query('DELETE FROM fitness_climbs WHERE id = $1', [req.params.id]);
+  res.status(204).end();
+});
+
 // ---- gymnastics / calisthenics: bodyweight-only movements, sets & reps ----
 router.get('/gymnastics', async (req, res) => {
   const { rows } = await pool.query(

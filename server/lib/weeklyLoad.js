@@ -37,7 +37,9 @@ async function computeWeeklyLoad(pool, now = new Date()) {
     [chronicStart]
   )).rows;
   const condRows = (await pool.query(
-    'SELECT entry_date, duration_seconds FROM fitness_conditioning WHERE entry_date >= $1',
+    // climbing sessions count as conditioning time too (Nov 25)
+    `SELECT entry_date, duration_seconds FROM fitness_conditioning WHERE entry_date >= $1
+     UNION ALL SELECT entry_date, minutes * 60 FROM fitness_climbs WHERE entry_date >= $1 AND minutes IS NOT NULL`,
     [chronicStart]
   )).rows;
 

@@ -416,13 +416,16 @@ function createWorkoutsRouter({ pool, fetchImpl = (...a) => fetch(...a) }) {
   // ---- what he actually did and how his body is (lib/recovery.js; Nov 6) ----
   async function recentFor(date, excludeId = null) {
     const from = addDaysStr(date, -21);
-    const [lifts, gymnastics, conditioning, workouts, soreness] = await Promise.all([
+    const [lifts, gymnastics, conditioning0, workouts, soreness, climbs] = await Promise.all([
       q('SELECT entry_date, lift, load_lb, reps, rpe, notes FROM fitness_lifts WHERE entry_date >= $1 AND entry_date <= $2 ORDER BY entry_date ASC, id ASC', [from, date]),
       q('SELECT entry_date, movement, reps, notes FROM fitness_gymnastics WHERE entry_date >= $1 AND entry_date <= $2 ORDER BY entry_date ASC, id ASC', [from, date]),
       q('SELECT entry_date, movement, distance_m, duration_seconds, notes FROM fitness_conditioning WHERE entry_date >= $1 AND entry_date <= $2 ORDER BY entry_date ASC, id ASC', [from, date]),
       q('SELECT id, workout_date, title, status, body, session_rpe, actual_minutes, session_notes FROM fitness_workouts WHERE workout_date >= $1 AND workout_date <= $2 ORDER BY workout_date ASC, id ASC', [from, addDaysStr(date, 7)]),
       q('SELECT entry_date, area, level, note FROM fitness_soreness WHERE entry_date >= $1 AND entry_date <= $2', [addDaysStr(date, -4), date]),
+      q('SELECT entry_date, style, minutes, problems, hardest_sent, hardest_tried, ended_because FROM fitness_climbs WHERE entry_date >= $1 AND entry_date <= $2', [from, date]).catch(() => []),
     ]);
+    // Climbing counts as training time (Nov 25): his grip and pulling muscles after a session at the wall.
+    const conditioning = [...conditioning0, ...require('../lib/climbing').asConditioning(climbs)].sort((a, b) => String(ymd(a.entry_date)).localeCompare(String(ymd(b.entry_date))));
     const others = workouts.filter((w) => excludeId == null || Number(w.id) !== Number(excludeId));
     const upcoming = others.filter((w) => ymd(w.workout_date) > date && w.status === 'planned').map((w) => {
       const body = typeof w.body === 'string' ? JSON.parse(w.body) : w.body;

@@ -126,6 +126,18 @@ async function main() {
     r = await req('DELETE', '/api/fitness/conditioning/' + conditioningList[0].id, null, auth);
     console.log('conditioning delete:', r.status);
 
+    // climbing (Nov 25): a session at the wall, round trip
+    r = await req('POST', '/api/fitness/climbs', { entry_date: '2026-11-23', place: 'Grip It', style: 'boulder', minutes: 28, problems: [{ grade: '4', attempts: 3, sent: false }], ended_because: 'grip gave out' }, auth);
+    const climb = await r.json();
+    if (r.status !== 201 || climb.hardest_tried !== 'V4' || climb.hardest_sent !== null) throw new Error('climb post: ' + r.status + ' ' + JSON.stringify(climb));
+    r = await req('POST', '/api/fitness/climbs', { entry_date: '2026-11-23' }, auth);
+    if (r.status !== 400) throw new Error('climb with nothing in it should be 400, got ' + r.status);
+    r = await req('GET', '/api/fitness/climbs', null, auth);
+    const climbs = await r.json();
+    if (climbs.length !== 1 || climbs[0].problems[0].grade !== 'V4') throw new Error('climbs list: ' + JSON.stringify(climbs));
+    r = await req('DELETE', '/api/fitness/climbs/' + climb.id, null, auth);
+    console.log('climbing post, list, delete:', r.status);
+
     // measurements with no fields at all -> 400
     r = await req('POST', '/api/fitness/measurements', { entry_date: '2026-09-08' }, auth);
     console.log('measurements post empty (expect 400):', r.status);
