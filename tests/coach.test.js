@@ -240,6 +240,36 @@ test('a Sentinel restart (the platform 502s, or the connection drops) is retried
   await assert.rejects(callTrainer('week', {}, { env, fetchImpl: down, retryMs: 1 }), /restarting/);
 });
 
+// Nov 27 (Jake: "I am having trouble with self hubs workout planner still"): the week waited on one request, dropped at 10 minutes.
+test('the trainer takes the job and Self Hub checks back, riding out a dropped look; a lost job says Andrew restarted', async () => {
+  const { callTrainer } = require('../server/lib/coach');
+  const env = { SENTINEL_URL: 'https://sentinel.test', SENTINEL_API_KEY: 'k' };
+  const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
+  const seen = [];
+  let looks = 0;
+  const andrew = async (url, opts = {}) => {
+    seen.push([opts.method || 'GET', String(url).replace('https://sentinel.test', ''), opts.body ? JSON.parse(opts.body).wait : undefined]);
+    if (opts.method === 'POST') return json({ job: 'tr_1', status: 'running' }, 202);
+    looks += 1;
+    if (looks === 1) return json({ job: 'tr_1', status: 'running' });
+    if (looks === 2) throw new TypeError('fetch failed');
+    return json({ result: { days: [1, 2] }, calendar: [], status: 'done' });
+  };
+  const out = await callTrainer('week', { context: {} }, { env, fetchImpl: andrew, pollMs: 1 });
+  assert.deepEqual(out.result.days, [1, 2]);
+  assert.deepEqual(seen[0], ['POST', '/v1/selfhub/trainer', false]);
+  assert.deepEqual(seen.slice(1).map((s) => s[1]), ['/v1/selfhub/trainer/jobs/tr_1', '/v1/selfhub/trainer/jobs/tr_1', '/v1/selfhub/trainer/jobs/tr_1']);
+  // The trainer's own failure comes through in its words; a job Andrew no longer has, too.
+  const failing = async (url, opts = {}) => (opts.method === 'POST' ? json({ job: 'tr_2' }, 202) : json({ error: { message: 'The plan came out too long; try fewer days or minutes' } }, 502));
+  await assert.rejects(callTrainer('week', {}, { env, fetchImpl: failing, pollMs: 1 }), /came out too long/);
+  const gone = async (url, opts = {}) => (opts.method === 'POST' ? json({ job: 'tr_3' }, 202) : json({ error: { message: 'Andrew restarted while the trainer was working, so that plan was lost: try again' } }, 404));
+  await assert.rejects(callTrainer('week', {}, { env, fetchImpl: gone, pollMs: 1 }), /restarted/);
+  // Only the trainer runs as a job; Cheffy and the nutritionist still wait on the answer.
+  const plain = []; const sync = async (url, opts) => { plain.push(JSON.parse(opts.body).wait); return json({ result: {} }); };
+  await callTrainer('food', {}, { env, fetchImpl: sync, path: '/v1/selfhub/nutritionist' });
+  assert.deepEqual(plain, [undefined]);
+});
+
 test('swims: the pool, fins and swim gear are equipment, swim strokes are movements, and a swim logs as distance and time', async () => {
   const { EQUIPMENT_PRESETS, BY_NAME } = require('../server/lib/movements');
   assert.ok(!EQUIPMENT_PRESETS.box.equipment.includes('pool')); // the box has no pool

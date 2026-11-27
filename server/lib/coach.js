@@ -21,16 +21,50 @@ function target(env = process.env) {
 
 // Sentinel restarting (a deploy) answers 502/503 for a few seconds, or drops the connection: wait and try once more.
 const RETRY_MS = 20000;
-async function callTrainer(task, body, { env = process.env, fetchImpl = (...a) => fetch(...a), retryMs = RETRY_MS, path = '/v1/selfhub/trainer', who = 'the trainer', raw = false } = {}) {
+// Nov 27 (Jake: "I am having trouble with self hubs workout planner still"): the 9:10 week waited on one request that was dropped
+// at 10 minutes ("Couldn't reach Andrew") while Andrew was still thinking. The trainer now takes the job and answers at once
+// (202 { job }); this asks after it every POLL_MS until it's done, for up to JOB_WAIT_MS, riding out a dropped look or two.
+const POLL_MS = 10000;
+const JOB_WAIT_MS = 40 * 60 * 1000;
+const POLL_MISSES = 12;
+const ASYNC_PATHS = ['/v1/selfhub/trainer'];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function waitForJob(t, path, id, { fetchImpl, pollMs, who }) {
+  const until = Date.now() + JOB_WAIT_MS;
+  let misses = 0;
+  while (Date.now() < until) {
+    await sleep(pollMs);
+    let res;
+    try {
+      res = await fetchImpl(`${t.url}${path}/jobs/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${t.key}` }, signal: AbortSignal.timeout(30000) });
+    } catch (e) { res = null; }
+    // Andrew restarting or the line dropped: a gap, not the end.
+    if (!res || ((res.status === 502 || res.status === 503) && !String(res.headers.get('content-type') || '').includes('json'))) {
+      if (++misses >= POLL_MISSES) throw new CoachError(502, "Couldn't reach Andrew while the trainer was working — try again in a minute");
+      continue;
+    }
+    misses = 0;
+    if (res.ok) {
+      const data = await res.clone().json().catch(() => null);
+      if (data && data.status === 'running') continue;
+    }
+    return res;
+  }
+  throw new CoachError(502, `${who[0].toUpperCase()}${who.slice(1)} took over ${JOB_WAIT_MS / 60000} minutes — try again`);
+}
+
+async function callTrainer(task, body, { env = process.env, fetchImpl = (...a) => fetch(...a), retryMs = RETRY_MS, pollMs = POLL_MS, path = '/v1/selfhub/trainer', who = 'the trainer', raw = false } = {}) {
   const t = target(env);
   if (!t) throw new CoachError(503, `Andrew isn't connected (SENTINEL_URL and SENTINEL_API_KEY), so ${who} is off`);
+  const asJob = ASYNC_PATHS.includes(path);
   let res;
   for (let attempt = 0; attempt < 2; attempt++) {
     let lost = false;
     try {
       res = await fetchImpl(`${t.url}${path}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t.key}` },
-        body: JSON.stringify({ task, ...body }), signal: AbortSignal.timeout(TIMEOUT_MS),
+        body: JSON.stringify({ task, ...body, ...(asJob ? { wait: false } : {}) }), signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (e) {
       if (e.name === 'TimeoutError') throw new CoachError(502, 'Andrew took too long to answer — try again');
@@ -41,6 +75,11 @@ async function callTrainer(task, body, { env = process.env, fetchImpl = (...a) =
     if (!restarting) break;
     if (attempt === 1) throw new CoachError(502, lost ? "Couldn't reach Andrew — try again in a minute" : 'Andrew is restarting — try again in a minute');
     await new Promise((r) => setTimeout(r, retryMs));
+  }
+  if (res.status === 202) {
+    const started = await res.json().catch(() => ({}));
+    if (!started || !started.job) throw new CoachError(502, "Andrew's answer wasn't readable — try again");
+    res = await waitForJob(t, path, started.job, { fetchImpl, pollMs, who });
   }
   const data = await res.json().catch(() => ({}));
   const msg = data && data.error && (data.error.message || data.error);
