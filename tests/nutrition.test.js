@@ -409,6 +409,9 @@ test('review fixes: delete after the pantry row is gone, other weeks\' groceries
   const after = (await call('GET', '/fitness/nutrition/groceries')).body.open.filter((g) => g.source === 'plan');
   assert.ok(after.length >= before, `${after.length} < ${before}`);
   assert.ok(after.some((g) => /Salmon/.test(g.name)));
+  // Each planned meal carries his fibre from it (Dec 3: the nutritionist's fibre bar on Andrew's meals card).
+  const salmon = (await call('GET', `/fitness/nutrition/plan?week=${N.addDays(monday, 7)}`)).body.days.flatMap((d) => d.meals).find((m) => m.recipe.name === 'Salmon, sweet potato and broccoli');
+  assert.ok(salmon.fiber_g > 0, `fibre ${salmon.fiber_g}`);
 
   // 3. Set by hand, then re-check: the hand-set number is where it starts.
   await call('PUT', '/fitness/nutrition/settings', { base_kcal: 3700 });

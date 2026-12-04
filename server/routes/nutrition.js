@@ -411,6 +411,8 @@ function createStore(pool) {
         const per = r ? r.per_serving : null;
         return { ...m, recipe: r ? { id: r.id, name: r.name, portable: r.portable, prep_minutes: r.prep_minutes, image: r.image } : { id: m.recipe_id, name: '(deleted recipe)' },
           kcal: per ? Math.round(per.kcal * m.servings) : 0, protein_g: per ? N.round(per.protein_g * m.servings, 1) : 0,
+          // Jake's fibre from this meal (Dec 3, the nutritionist's fibre bar on Andrew's meals card); null when the recipe's foods carry none.
+          fiber_g: per && per.fiber_g != null ? N.round(per.fiber_g * m.servings, 1) : null,
           people: peopleOf(m, per), total_servings: totalServings(m) };
       });
       return { ...d, meals, planned_kcal: meals.reduce((a, m) => a + m.kcal, 0), planned_protein_g: N.round(meals.reduce((a, m) => a + m.protein_g, 0), 1) };

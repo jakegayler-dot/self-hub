@@ -689,7 +689,7 @@ const COLLECTIONS = [
     kind: 'list',
     dated: true,
     rangeInLoad: true,
-    fields: ['id', 'date', 'slot', 'recipe_id', 'recipe', 'people', 'total_servings', 'kcal_jake', 'image', 'has_image', 'prep_minutes', 'portable', 'ingredients', 'instructions', 'eaten', 'stars', 'recipe_stars'],
+    fields: ['id', 'date', 'slot', 'recipe_id', 'recipe', 'people', 'total_servings', 'kcal_jake', 'fiber_g_jake', 'image', 'has_image', 'prep_minutes', 'portable', 'ingredients', 'instructions', 'eaten', 'stars', 'recipe_stars'],
     async load({ pool, now, from, to }) {
       const S = nutritionStore(pool);
       const start = from || new Date(now.getTime() - 6 * 3600e3).toISOString().slice(0, 10);
@@ -707,7 +707,7 @@ const COLLECTIONS = [
             const r = recipes.get(m.recipe_id);
             const k = r ? m.total_servings / (Number(r.servings) || 1) : 0;
             out.push({ id: m.id, date: d.date, slot: m.slot, recipe_id: m.recipe_id, recipe: m.recipe.name, people: m.people, total_servings: m.total_servings,
-              kcal_jake: m.kcal, image: r ? r.image : null, has_image: !!(r && r.image), prep_minutes: r ? r.prep_minutes : null, portable: r ? r.portable : false,
+              kcal_jake: m.kcal, fiber_g_jake: m.fiber_g ?? null, image: r ? r.image : null, has_image: !!(r && r.image), prep_minutes: r ? r.prep_minutes : null, portable: r ? r.portable : false,
               ingredients: r ? r.ingredients.map((i) => `${i.label || i.food} ${Math.round(i.grams * k)} g`).join('; ') : null, instructions: r ? r.instructions : null, eaten: m.eaten,
               stars: mine.get(m.id) ?? null, recipe_stars: ratings[m.recipe_id] || null });
           }
