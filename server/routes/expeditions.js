@@ -2,7 +2,9 @@
 // approach"), mounted under /api/fitness:
 //
 //   GET    /expeditions                       every trip with its places (the atlas), distance, days, photo count
-//   POST   /expeditions                       { title, kind? (trip|expedition|outing), start_date?, end_date?, summary? }
+//   POST   /expeditions                       { title, kind? (trip|expedition|outing|wishlist), start_date?, end_date?, summary?,
+//                                                who_going?, when_window? (a rough season or window, in words), notes? }
+//                                              wishlist (Dec 3): a trip idea not booked yet; PUT kind trip/... once it's booked
 //   GET    /expeditions/:id                   the trip: places in order, journal pages (with the day's weather), photos,
 //                                              and what he logged in training each day of it
 //   PUT    /expeditions/:id   DELETE /expeditions/:id
@@ -19,7 +21,8 @@
 const express = require('express');
 const X = require('../lib/expeditions');
 
-const KINDS = ['trip', 'expedition', 'outing'];
+// wishlist (Dec 3): a trip idea not booked yet, with who's going, a rough window and notes instead of fixed dates.
+const KINDS = ['trip', 'expedition', 'outing', 'wishlist'];
 const isDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 const ymd = (d) => (d == null ? null : d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10));
 const reginaToday = () => new Date(Date.now() - 6 * 3600e3).toISOString().slice(0, 10);
@@ -31,7 +34,8 @@ const isJpeg = (buf) => buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && 
 
 function createExpeditionStore(pool, { fetchImpl = (...a) => fetch(...a) } = {}) {
   const q = async (sql, params) => (await pool.query(sql, params)).rows;
-  const vExp = (r) => ({ id: r.id, title: r.title, kind: r.kind, start_date: ymd(r.start_date), end_date: ymd(r.end_date), summary: r.summary || null });
+  const vExp = (r) => ({ id: r.id, title: r.title, kind: r.kind, start_date: ymd(r.start_date), end_date: ymd(r.end_date), summary: r.summary || null,
+    who_going: r.who_going || null, when_window: r.when_window || null, notes: r.notes || null });
   const vPlace = (r) => ({ id: r.id, expedition_id: r.expedition_id, name: r.name, region: r.region || null, lat: Number(r.lat), lon: Number(r.lon),
     arrived_on: ymd(r.arrived_on), left_on: ymd(r.left_on), notes: r.notes || null, position: r.position });
   const vEntry = (r) => ({ id: r.id, expedition_id: r.expedition_id, place_id: r.place_id, entry_date: ymd(r.entry_date), title: r.title || null, body: r.body || '', weather: r.weather || null });
@@ -120,6 +124,9 @@ function createExpeditionStore(pool, { fetchImpl = (...a) => fetch(...a) } = {})
     for (const k of ['start_date', 'end_date']) if (b[k] !== undefined) { if (b[k] === null || b[k] === '') o[k] = null; else if (!isDate(b[k])) throw new Bad(`${k} is YYYY-MM-DD`); else o[k] = b[k]; }
     if (o.start_date && o.end_date && o.end_date < o.start_date) throw new Bad('end_date is before start_date');
     if (b.summary !== undefined) o.summary = str(b.summary, 4000);
+    if (b.who_going !== undefined) o.who_going = str(b.who_going, 300);
+    if (b.when_window !== undefined) o.when_window = str(b.when_window, 120);
+    if (b.notes !== undefined) o.notes = str(b.notes, 4000);
     return o;
   }
   function cleanPlace(b, partial) {
@@ -139,8 +146,8 @@ function createExpeditionStore(pool, { fetchImpl = (...a) => fetch(...a) } = {})
     list, full, exp, weatherFor, vPhoto, PHOTO_COLS,
     async create(b) {
       const o = cleanExp(b || {}, false);
-      const r = (await q('INSERT INTO expeditions (title, kind, start_date, end_date, summary) VALUES ($1, $2, $3, $4, $5) RETURNING *',
-        [o.title, o.kind || 'trip', o.start_date || null, o.end_date || null, o.summary || null]))[0];
+      const r = (await q('INSERT INTO expeditions (title, kind, start_date, end_date, summary, who_going, when_window, notes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *',
+        [o.title, o.kind || 'trip', o.start_date || null, o.end_date || null, o.summary || null, o.who_going || null, o.when_window || null, o.notes || null]))[0];
       return vExp(r);
     },
     async update(id, b) {

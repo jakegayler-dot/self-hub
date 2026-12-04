@@ -114,6 +114,20 @@ test('a trip: places on the map, pages with the weather, the training done on th
   assert.equal(atlas[0].places.length, 2);
 });
 
+test('the trip wish list: ideas with who and roughly when, no dates; booked, it becomes a trip; Sentinel reads it', async () => {
+  let r = await call('POST', '/fitness/expeditions', { title: 'Diving in Cozumel', kind: 'wishlist', who_going: 'Me and Ashley', when_window: 'Feb–Mar, before calving', summary: 'Two-tank dives on the reef', notes: 'Look at all-inclusives near the ferry' });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.deepEqual([r.body.kind, r.body.who_going, r.body.when_window, r.body.start_date, r.body.notes], ['wishlist', 'Me and Ashley', 'Feb–Mar, before calving', null, 'Look at all-inclusives near the ferry']);
+  const id = r.body.id;
+  assert.equal((await call('POST', '/fitness/expeditions', { title: 'x', kind: 'dream' })).status, 400);
+  r = await call('GET', '/sentinel/read/expeditions?kind=wishlist', null, SENTINEL);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.rows.map((x) => [x.title, x.who_going, x.when_window]), [['Diving in Cozumel', 'Me and Ashley', 'Feb–Mar, before calving']]);
+  r = await call('PUT', `/fitness/expeditions/${id}`, { kind: 'trip', start_date: '2027-02-14', end_date: '2027-02-21', when_window: null });
+  assert.deepEqual([r.body.kind, r.body.start_date, r.body.when_window, r.body.who_going], ['trip', '2027-02-14', null, 'Me and Ashley']);
+  await call('DELETE', `/fitness/expeditions/${id}`);
+});
+
 test('photos: shrunk JPEGs in, their GPS puts them at the place, served back, Sentinel reads the trips', async () => {
   const { id } = (await call('POST', '/fitness/expeditions', { title: 'Waskesiu weekend', kind: 'outing' })).body;
   const lake = (await call('POST', `/fitness/expeditions/${id}/places`, { name: 'Waskesiu Lake', lat: 53.9206, lon: -106.0817 })).body;

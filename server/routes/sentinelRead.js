@@ -786,14 +786,15 @@ const COLLECTIONS = [
   },
   {
     name: 'expeditions',
-    description: "Jake's trips and expeditions (Self Hub's Expeditions): title, kind (trip, expedition, outing), dates, the places in order with their regions, the straight-line distance between them, how many journal pages and photos, and his summary. Use for \"where have I been\", \"when was I last in…\" or planning around a trip.",
+    description: "Jake's trips and expeditions (Self Hub's Expeditions): title, kind (trip, expedition, outing; wishlist = his trip wish list, ideas not booked yet, with who's going and a rough window instead of dates), dates, the places in order with their regions, the straight-line distance between them, how many journal pages and photos, his summary and notes. Use for \"where have I been\", \"when was I last in…\", his wish list (kind wishlist) or planning around a trip. Add to the wish list with POST /api/fitness/expeditions {title, kind: \"wishlist\", who_going, when_window, summary, notes}; change one with PUT /api/fitness/expeditions/:id; once booked, PUT its kind to trip with its dates.",
     kind: 'list',
-    search: ['title', 'places', 'summary', 'kind'],
-    custom: { kind: enumFilter('kind', ['trip', 'expedition', 'outing']) },
-    fields: ['id', 'title', 'kind', 'start_date', 'end_date', 'places', 'distance_km', 'pages', 'photos', 'summary'],
+    search: ['title', 'places', 'summary', 'kind', 'who_going', 'when_window', 'notes'],
+    custom: { kind: enumFilter('kind', ['trip', 'expedition', 'outing', 'wishlist']) },
+    fields: ['id', 'title', 'kind', 'start_date', 'end_date', 'who_going', 'when_window', 'places', 'distance_km', 'pages', 'photos', 'summary', 'notes'],
     async load({ pool }) {
       return (await require('./expeditions').createExpeditionStore(pool).list()).map((e) => ({ id: e.id, title: e.title, kind: e.kind, start_date: e.start_date, end_date: e.end_date,
-        places: e.places.map((p) => [p.name, p.region].filter(Boolean).join(', ')).join('; '), distance_km: e.distance_km, pages: e.entries, photos: e.photos, summary: e.summary }));
+        who_going: e.who_going, when_window: e.when_window,
+        places: e.places.map((p) => [p.name, p.region].filter(Boolean).join(', ')).join('; '), distance_km: e.distance_km, pages: e.entries, photos: e.photos, summary: e.summary, notes: e.notes }));
     },
   },
   {

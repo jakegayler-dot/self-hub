@@ -80,7 +80,9 @@
     st.view = 'atlas'; st.id = null; st.tripMap = null;
     pane.innerHTML = '<p class="trk-note">Loading…</p>';
     try { st.list = await api('GET', '/expeditions'); } catch (e) { pane.innerHTML = '<p class="trk-err" style="display:block">' + esc(e.message) + '</p>'; return; }
-    var L0 = st.list;
+    // The wish list (Dec 3): trip ideas not booked yet, kept apart from the trips he's been on.
+    var wish = st.list.filter(function (e) { return e.kind === 'wishlist'; });
+    var L0 = st.list.filter(function (e) { return e.kind !== 'wishlist'; });
     var km = L0.reduce(function (s, e) { return s + (e.distance_km || 0); }, 0), places = L0.reduce(function (s, e) { return s + e.places.length; }, 0);
     pane.innerHTML =
       '<div class="ex-atlas"><div class="ex-mapwrap"><div class="ex-map" id="exAtlasMap"></div></div>' +
@@ -95,6 +97,16 @@
       '<div class="ex-row"><button class="trk-btn primary" type="submit">Create</button><button class="trk-btn" type="button" id="exNewCancel">Cancel</button></div></form>' +
       '<div class="ex-list">' + L0.map(card).join('') + '</div>' +
       (L0.length ? '' : '<p class="trk-note">Start one, then find its places by name or drop pins on the map. Pages pick up the weather of their day; photos with GPS land where they were taken.</p>') +
+      '<div class="ex-wish"><div class="ex-jhead"><div class="ex-sub">Wish list' + (wish.length ? ' · ' + wish.length : '') + '</div><button class="trk-btn" id="exWishNew">Add a trip idea</button></div>' +
+      '<form class="ex-form" id="exWishForm" hidden>' +
+      '<input name="title" maxlength="120" placeholder="The trip (e.g. Diving in Cozumel)" required>' +
+      '<div class="ex-row"><input name="who_going" maxlength="300" placeholder="Who\'s going (e.g. me and Ashley)"><input name="when_window" maxlength="120" placeholder="Roughly when (e.g. Feb–Mar, after calving)"></div>' +
+      '<input name="summary" maxlength="300" placeholder="In a line: what it\'s for">' +
+      '<textarea name="notes" rows="2" maxlength="4000" placeholder="Notes (optional)"></textarea>' +
+      '<div class="ex-row"><button class="trk-btn primary" type="submit">Add to the wish list</button><button class="trk-btn" type="button" id="exWishCancel">Cancel</button></div></form>' +
+      '<div class="ex-list">' + wish.map(wishCard).join('') + '</div>' +
+      (wish.length ? '' : '<p class="trk-note">Trips you\'d like to take, not booked yet. When one\'s booked, open it and change it to a trip with its dates.</p>') +
+      '</div>' +
       '</div></div>';
     var f = document.getElementById('exNewForm');
     document.getElementById('exNew').onclick = function () { f.hidden = false; this.hidden = true; f.title.focus(); };
@@ -104,6 +116,16 @@
       try {
         var e = await api('POST', '/expeditions', { title: f.title.value, kind: f.kind.value, start_date: f.start_date.value || null, end_date: f.end_date.value || null, summary: f.summary.value });
         openTrip(e.id);
+      } catch (err) { fail(err); }
+    };
+    var wf = document.getElementById('exWishForm');
+    document.getElementById('exWishNew').onclick = function () { wf.hidden = false; this.hidden = true; wf.title.focus(); };
+    document.getElementById('exWishCancel').onclick = function () { wf.hidden = true; document.getElementById('exWishNew').hidden = false; };
+    wf.onsubmit = async function (ev) {
+      ev.preventDefault();
+      try {
+        await api('POST', '/expeditions', { title: wf.title.value, kind: 'wishlist', who_going: wf.who_going.value, when_window: wf.when_window.value, summary: wf.summary.value, notes: wf.notes.value });
+        toast('On the wish list'); atlas();
       } catch (err) { fail(err); }
     };
     pane.querySelectorAll('[data-exp]').forEach(function (el) { el.onclick = function () { openTrip(Number(el.dataset.exp)); }; });
@@ -131,6 +153,14 @@
       '<span class="ex-card-t"><b>' + esc(e.title) + '</b><span class="ex-when">' + esc(fmtSpan(e.start_date, e.end_date)) + ' · ' + esc(e.kind) + '</span>' +
       (route ? '<span class="ex-route">' + route + '</span>' : '') + (stats ? '<span class="ex-stats">' + esc(stats) + '</span>' : '') + '</span></button>';
   }
+
+  function wishCard(e) {
+    var when = [e.when_window, e.who_going].filter(Boolean).join(' · ');
+    return '<button class="ex-card ex-wishcard" data-exp="' + e.id + '"><span class="ex-nocover"></span>' +
+      '<span class="ex-card-t"><b>' + esc(e.title) + '</b>' + (when ? '<span class="ex-when">' + esc(when) + '</span>' : '') +
+      (e.summary ? '<span class="ex-stats">' + esc(e.summary) + '</span>' : '') + '</span></button>';
+  }
+  var KIND_NAME = { trip: 'Trip', expedition: 'Expedition', outing: 'Outing', wishlist: 'Wish list' };
 
   async function openTrip(id) {
     st.view = 'trip'; st.id = id; st.pickMode = false;
@@ -182,16 +212,20 @@
     pane.innerHTML =
       '<div class="ex-trip">' +
       '<button class="wk-undo ex-back" id="exBack">‹ All expeditions</button>' +
-      '<div class="ex-head"><div><div class="ex-kind">' + esc(t.kind) + '</div><h2 class="ex-title">' + esc(t.title) + '</h2>' +
-      '<div class="ex-when">' + esc(fmtSpan(t.start_date || (t.span && t.span.from), t.end_date || (t.span && t.span.to))) +
+      '<div class="ex-head"><div><div class="ex-kind">' + esc(KIND_NAME[t.kind] || t.kind) + '</div><h2 class="ex-title">' + esc(t.title) + '</h2>' +
+      '<div class="ex-when">' + esc(t.kind === 'wishlist' && !t.start_date ? (t.when_window || 'When: not set yet') : fmtSpan(t.start_date || (t.span && t.span.from), t.end_date || (t.span && t.span.to))) +
+      (t.who_going ? ' · ' + esc(t.who_going) : '') +
       (t.distance_km ? ' · ' + t.distance_km.toLocaleString() + ' km between places' : '') + '</div>' +
-      (t.summary ? '<div class="ex-summary">' + para(t.summary) + '</div>' : '') + '</div>' +
+      (t.summary ? '<div class="ex-summary">' + para(t.summary) + '</div>' : '') +
+      (t.notes ? '<div class="ex-summary">' + para(t.notes) + '</div>' : '') + '</div>' +
       '<button class="wk-undo" id="exEditTrip">Edit</button></div>' +
       '<form class="ex-form" id="exTripForm" hidden>' +
       '<input name="title" maxlength="120" value="' + esc(t.title) + '" required>' +
-      '<div class="ex-row"><select name="kind">' + ['trip', 'expedition', 'outing'].map(function (k) { return '<option value="' + k + '"' + (k === t.kind ? ' selected' : '') + '>' + k[0].toUpperCase() + k.slice(1) + '</option>'; }).join('') + '</select>' +
+      '<div class="ex-row"><select name="kind">' + ['trip', 'expedition', 'outing', 'wishlist'].map(function (k) { return '<option value="' + k + '"' + (k === t.kind ? ' selected' : '') + '>' + KIND_NAME[k] + '</option>'; }).join('') + '</select>' +
       '<label>From <input type="date" name="start_date" value="' + esc(t.start_date || '') + '"></label><label>To <input type="date" name="end_date" value="' + esc(t.end_date || '') + '"></label></div>' +
+      '<div class="ex-row"><input name="who_going" maxlength="300" placeholder="Who\'s going" value="' + esc(t.who_going || '') + '"><input name="when_window" maxlength="120" placeholder="Roughly when" value="' + esc(t.when_window || '') + '"></div>' +
       '<textarea name="summary" rows="3" maxlength="4000" placeholder="What it was for">' + esc(t.summary || '') + '</textarea>' +
+      '<textarea name="notes" rows="2" maxlength="4000" placeholder="Notes">' + esc(t.notes || '') + '</textarea>' +
       '<div class="ex-row"><button class="trk-btn primary" type="submit">Save</button><button class="trk-btn" type="button" id="exTripCancel">Cancel</button><button class="trk-btn ex-danger" type="button" id="exTripDelete">Delete expedition</button></div></form>' +
 
       '<div class="ex-tripgrid"><div class="ex-mapcol"><div class="ex-mapwrap"><div class="ex-map" id="exTripMap"></div><div class="ex-pickhint" id="exPickHint" hidden>Tap the map where it is</div></div>' +
@@ -265,7 +299,8 @@
     };
     tf.onsubmit = async function (ev) {
       ev.preventDefault();
-      try { await api('PUT', '/expeditions/' + t.id, { title: tf.title.value, kind: tf.kind.value, start_date: tf.start_date.value || null, end_date: tf.end_date.value || null, summary: tf.summary.value }); openTrip(t.id); } catch (e) { fail(e); }
+      try { await api('PUT', '/expeditions/' + t.id, { title: tf.title.value, kind: tf.kind.value, start_date: tf.start_date.value || null, end_date: tf.end_date.value || null, summary: tf.summary.value,
+        who_going: tf.who_going.value, when_window: tf.when_window.value, notes: tf.notes.value }); openTrip(t.id); } catch (e) { fail(e); }
     };
     // Places: search by name, or pin on the map.
     var q = document.getElementById('exPlaceQ'), res = document.getElementById('exPlaceResults'), timer = null;
