@@ -823,6 +823,28 @@ const COLLECTIONS = [
         pieces: o.items.map((i) => (i.missing ? `${i.id} (gone)` : [i.brand, i.colour, i.type].filter(Boolean).join(' '))).join('; ') }));
     },
   },
+  // Dec 14 (#459, Theo's design for Andrew's Wardrobe card, after Jake: "your wardrobe panel is shittttttt"): the Wardrobe page's
+  // "what to wear today", one row per occasion, so the card can open on one look and switch occasion without asking again. Same
+  // picker (lib/wardrobe.js todaysOutfit), the farm's forecast fetched once for all four, his pieces in Wear only.
+  {
+    name: 'outfit_today',
+    description: "What to wear today, one row per occasion (farm, town, dress, gym): the Wardrobe page's pick from his pieces in Wear and the farm's forecast. Pieces in dressing order (role, type, brand, colour, warmth), the temperature it's dressed for, what's missing and the plain notes on gaps (no winter coat, no toque). Read only.",
+    kind: 'list',
+    custom: { occasion: enumFilter('occasion', Object.keys(require('../lib/wardrobe').OCCASIONS)) },
+    fields: ['id', 'date', 'occasion', 'occasion_label', 'dress_for_c', 'high_c', 'low_c', 'band', 'pieces', 'missing', 'notes', 'gym_kit'],
+    async load({ pool, now, fetchImpl }) {
+      const W = require('../lib/wardrobe');
+      const S = require('./wardrobe').createWardrobeStore(pool, fetchImpl ? { fetchImpl } : {});
+      const date = new Date(now.getTime() - 6 * 3600e3).toISOString().slice(0, 10);
+      const [items, worn, weather, plan] = await Promise.all([S.items(), S.lastWorn(), S.forecast(date), S.dayPlan(date)]);
+      return Object.keys(W.OCCASIONS).map((occasion) => {
+        const o = W.todaysOutfit({ items, worn, date, weather, occasion, session: plan.session });
+        return { id: occasion, date, occasion, occasion_label: o.occasion_label, dress_for_c: o.dress_for_c, high_c: weather ? weather.high_c : null, low_c: weather ? weather.low_c : null,
+          band: o.band, pieces: o.pieces.map((p) => ({ role: p.role, id: p.id, type: p.type, brand: p.brand, colour: p.colour, warmth: p.warmth })), missing: o.missing, notes: o.notes,
+          gym_kit: o.gym_kit ? { for: o.gym_kit.for, pieces: o.gym_kit.pieces.map((p) => ({ role: p.role, type: p.type, colour: p.colour })) } : null };
+      });
+    },
+  },
 ];
 const BY_NAME = new Map(COLLECTIONS.map((c) => [c.name, c]));
 
@@ -882,9 +904,9 @@ function trimText(value, max) {
   return value;
 }
 
-async function readCollection(c, query, { pool, now }) {
+async function readCollection(c, query, { pool, now, fetchImpl }) {
   const f = parseQuery(c, query);
-  let rows = await c.load({ pool, now, from: f.from, to: f.to });
+  let rows = await c.load({ pool, now, from: f.from, to: f.to, fetchImpl });
   if (c.kind === 'log') rows = [...rows].sort(byDateDesc); // newest first
   if (f.id) rows = rows.filter((r) => String(r.id).toLowerCase() === f.id.toLowerCase());
   if (c.dated && !c.rangeInLoad && (f.from || f.to)) rows = rows.filter((r) => r.date && inRange(r.date, f));
@@ -907,7 +929,7 @@ async function readCollection(c, query, { pool, now }) {
   return body();
 }
 
-function createSentinelReadRouter({ pool, now = () => new Date() }) {
+function createSentinelReadRouter({ pool, now = () => new Date(), fetchImpl = null }) {
   const router = express.Router();
 
   // Read only: anything but GET/HEAD is refused before it reaches a handler.
@@ -930,7 +952,7 @@ function createSentinelReadRouter({ pool, now = () => new Date() }) {
     const c = BY_NAME.get(req.params.collection);
     if (!c) return res.status(404).json({ error: `unknown collection "${req.params.collection}"`, collections: COLLECTIONS.map((x) => x.name) });
     try {
-      res.json(await readCollection(c, req.query, { pool, now: now() }));
+      res.json(await readCollection(c, req.query, { pool, now: now(), fetchImpl }));
     } catch (err) {
       if (err instanceof BadFilter) return res.status(422).json({ error: err.message, filters: filtersOf(c) });
       console.error(`sentinel read ${c.name} failed:`, err && err.message);

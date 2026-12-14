@@ -71,7 +71,7 @@ test.before(async () => {
   const app = express();
   app.use(express.json());
   app.use(basicAuth);
-  app.use('/api/sentinel', createSentinelReadRouter({ pool, now: () => NOW }));
+  app.use('/api/sentinel', createSentinelReadRouter({ pool, now: () => NOW, fetchImpl: async () => new Response('{}', { status: 503 }) })); // no forecast: never the real Open-Meteo
   await new Promise((resolve) => { server = app.listen(0, resolve); });
   base = `http://localhost:${server.address().port}/api/sentinel`;
 });

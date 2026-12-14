@@ -47,7 +47,7 @@ test.before(async () => {
   app.use('/api/fitness', createWardrobeRouter({ pool, fetchImpl }));
   chat = createCoachChatRouter({ pool, wardrobe: createWardrobeStore(pool, { fetchImpl }), env: { ...process.env, SENTINEL_URL: 'https://sentinel.test', SENTINEL_API_KEY: 'k' }, fetchImpl, retryMs: 0 });
   app.use('/api/fitness', chat);
-  app.use('/api/sentinel', createSentinelReadRouter({ pool }));
+  app.use('/api/sentinel', createSentinelReadRouter({ pool, fetchImpl }));
   await new Promise((r) => { server = app.listen(0, r); });
   base = `http://127.0.0.1:${server.address().port}/api`;
 });
@@ -140,6 +140,25 @@ test('outfits; Sentinel reads the wardrobe and gets repairs as tasks', async () 
   assert.deepEqual(wsnap.body.items.map((i) => i.source_id).sort(), ['wardrobe:repair:A001', 'wardrobe:repair:B007', 'wardrobe:repair:T003']);
   assert.equal(wsnap.body.items.find((i) => i.source_id === 'wardrobe:repair:A001').title, 'Repair: Boston Tech Weekend Bag');
   assert.equal(wsnap.body.items[0].kind, 'task');
+});
+
+// Dec 14 (#459): Andrew's Wardrobe card opens on one look for the day and switches occasion on a tap, from the same picker.
+test("Andrew reads today's outfit for every occasion: pieces in dressing order, the temperature, the gaps said plainly", async () => {
+  const r = await call('GET', '/sentinel/read/outfit_today', null, SENTINEL);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body.rows.map((x) => x.occasion), ['farm', 'town', 'dress', 'gym']);
+  const farm = r.body.rows.find((x) => x.id === 'farm');
+  assert.equal(farm.date, today);
+  assert.equal(farm.low_c, -4, 'the farm forecast');
+  assert.equal(typeof farm.dress_for_c, 'number');
+  assert.ok(farm.pieces.length >= 4 && farm.pieces.every((p) => p.role && p.type && p.id));
+  assert.equal(farm.pieces[0].role, 'top', 'dressing order: the top first');
+  assert.ok(Array.isArray(farm.notes));
+  const dress = r.body.rows.find((x) => x.id === 'dress');
+  assert.equal(dress.pieces.find((p) => p.role === 'shoes').type, 'Dress Shoes');
+  const one = await call('GET', '/sentinel/read/outfit_today?occasion=town', null, SENTINEL);
+  assert.deepEqual(one.body.rows.map((x) => x.id), ['town']);
+  assert.equal((await call('GET', '/sentinel/read/outfit_today?occasion=pub', null, SENTINEL)).status, 422);
 });
 
 test('the stylist: its own tools and guide, the wardrobe picture with his body, and it changes the wardrobe', async () => {

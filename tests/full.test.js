@@ -17,7 +17,16 @@ process.env.PORT = '8843';
 
 require('../server/index.js');
 
+// Wait until the app answers (Dec 14): a fixed 400 ms ran out before pg-mem had applied the 30 migrations on a slow machine.
+const ready = async () => {
+  for (let i = 0; i < 300; i++) {
+    try { if ((await fetch('http://localhost:8843/healthz')).ok) return; } catch (e) { /* not listening yet */ }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  console.error('FAIL: the app never started'); process.exit(1);
+};
 setTimeout(async () => {
+  await ready();
   const base = 'http://localhost:8843';
   const auth = 'Basic ' + Buffer.from('jake:testpass123').toString('base64');
 
