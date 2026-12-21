@@ -197,6 +197,44 @@ const COLLECTIONS = [
     },
   },
   {
+    name: 'daily_checkin',
+    description: 'The morning check-in, one row per America/Regina date: temperature_c (deg C, morning), sleep_hours (the night before), resting_hr (bpm, the resting_hr test of that date) and the illness episode the day belongs to. Null means not recorded, never zero. Newest first.',
+    kind: 'log',
+    dated: true,
+    search: ['notes', 'illness'],
+    fields: ['id', 'date', 'temperature_c', 'sleep_hours', 'resting_hr', 'illness_episode_id', 'illness', 'notes'],
+    async load({ pool }) {
+      const [days, rhr, eps] = await Promise.all([
+        rowsOf(pool, 'SELECT entry_date, temperature_c, sleep_hours, illness_episode_id, notes FROM fitness_daily_checkin'),
+        rowsOf(pool, "SELECT entry_date, value FROM fitness_tests WHERE test = 'resting_hr' ORDER BY id ASC"),
+        rowsOf(pool, 'SELECT id, started_on, ended_on, symptoms, fever FROM fitness_illness_episodes'),
+      ]);
+      const byDate = new Map();
+      for (const d of days) byDate.set(ymd(d.entry_date), { temperature_c: num(d.temperature_c), sleep_hours: num(d.sleep_hours), illness_episode_id: d.illness_episode_id == null ? null : d.illness_episode_id, notes: d.notes || null });
+      const hr = new Map();
+      for (const r of rhr) if (!hr.has(ymd(r.entry_date))) hr.set(ymd(r.entry_date), num(r.value));
+      const ep = new Map(eps.map((e) => [e.id, `${e.symptoms.replace('_', ' ')}, fever ${e.fever}, ${ymd(e.started_on)} to ${e.ended_on == null ? 'ongoing' : ymd(e.ended_on)}`]));
+      return [...new Set([...byDate.keys(), ...hr.keys()])].sort().map((date) => {
+        const d = byDate.get(date) || { temperature_c: null, sleep_hours: null, illness_episode_id: null, notes: null };
+        return { id: date, date, temperature_c: d.temperature_c, sleep_hours: d.sleep_hours, resting_hr: hr.has(date) ? hr.get(date) : null,
+          illness_episode_id: d.illness_episode_id, illness: d.illness_episode_id == null ? null : ep.get(d.illness_episode_id) || null, notes: d.notes };
+      });
+    },
+  },
+  {
+    name: 'illness_episodes',
+    description: 'Illness episodes: started_on, ended_on (null while it lasts: open), symptoms (above_neck, below_neck, both, unknown) and fever (yes, no, unknown). A record only: nothing here clears him to train.',
+    kind: 'log',
+    dated: true,
+    search: ['symptoms', 'fever', 'notes'],
+    custom: { open: boolFilter('open') },
+    fields: ['id', 'date', 'started_on', 'ended_on', 'open', 'symptoms', 'fever', 'notes'],
+    async load({ pool }) {
+      return (await rowsOf(pool, 'SELECT * FROM fitness_illness_episodes ORDER BY started_on ASC, id ASC'))
+        .map((e) => ({ id: e.id, date: ymd(e.started_on), started_on: ymd(e.started_on), ended_on: ymd(e.ended_on), open: e.ended_on == null, symptoms: e.symptoms, fever: e.fever, notes: e.notes || null }));
+    },
+  },
+  {
     name: 'lifts',
     description: 'Every logged lift set (lift, load lb, reps, RPE) with its estimated 1RM, movement pattern and whether it is a benchmark lift. Use for "what did I squat last week" or a lift\'s history.',
     kind: 'log',

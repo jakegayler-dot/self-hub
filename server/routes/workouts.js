@@ -46,6 +46,7 @@ const rules = require('../lib/weekRules');
 const physique = require('../lib/physique');
 const W = require('../lib/wardrobe');
 const recovery = require('../lib/recovery');
+const { setRestingHr } = require('./checkin');
 
 const { ymd, mondayOfStr, addDaysStr } = gen;
 const isDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
@@ -373,7 +374,8 @@ function createWorkoutsRouter({ pool, fetchImpl = (...a) => fetch(...a) }) {
         if (other.weight_lb != null) saved.weight_lb = other.weight_lb;
       }
       if (other.resting_hr != null) {
-        await pool.query("INSERT INTO fitness_tests (entry_date, test, value, unit) VALUES ($1, 'resting_hr', $2, 'bpm')", [date, other.resting_hr]);
+        // One morning reading a date (#526): a second one that day corrects it (routes/checkin.js).
+        await setRestingHr(pool, date, other.resting_hr);
         saved.resting_hr = other.resting_hr;
       }
       if (other.age != null) {

@@ -928,6 +928,28 @@ a.trk-btn{text-decoration:none;display:inline-block}
         <button class="trk-btn primary" id="bwSubmit">Log entry</button>
         <div class="trk-err" id="bwErr">Enter a date and a bodyweight.</div>
       </div>
+      <div class="trk-sec" data-log="checkin" hidden>
+        <h2>Morning check-in</h2>
+        <p class="trk-note" style="margin-bottom:10px">One a day: saving again changes that day's. Leave out what you didn't take.</p>
+        <div class="trk-row">
+          <div class="trk-field"><label>Date</label><input type="date" id="ciDate"></div>
+          <div class="trk-field"><label>Temperature (°C)</label><input type="number" step="0.1" min="30" max="45" id="ciTemp" placeholder="36.8"></div>
+          <div class="trk-field"><label>Sleep last night (h)</label><input type="number" step="0.25" min="0" max="24" id="ciSleep" placeholder="8.5"></div>
+          <div class="trk-field"><label>Resting HR (bpm)</label><input type="number" step="1" min="25" max="120" id="ciRhr" placeholder="52"></div>
+          <div class="trk-field"><label>Illness</label><select id="ciEpisode"><option value="">None</option></select></div>
+        </div>
+        <button class="trk-btn primary" id="ciSubmit">Save</button>
+        <div class="trk-err" id="ciErr"></div>
+        <details class="wk-why" style="margin-top:12px"><summary>Illness episodes</summary>
+          <div id="ciEpisodes" style="margin-top:8px"></div>
+          <div class="trk-row" style="margin-top:8px">
+            <div class="trk-field"><label>Began</label><input type="date" id="ieStart"></div>
+            <div class="trk-field"><label>Symptoms</label><select id="ieSymptoms"><option value="unknown">Not sure</option><option value="above_neck">Above the neck</option><option value="below_neck">Below the neck</option><option value="both">Both</option></select></div>
+            <div class="trk-field"><label>Fever</label><select id="ieFever"><option value="unknown">Not sure</option><option value="yes">Yes</option><option value="no">No</option></select></div>
+          </div>
+          <button class="trk-btn" id="ieSubmit">Start an episode</button>
+        </details>
+      </div>
       <div class="trk-sec" data-log="measure">
         <h2 id="msTitle">Measurement</h2>
         <p class="trk-note" id="msHow" style="margin-bottom:6px"></p>
@@ -1486,7 +1508,8 @@ a.trk-btn{text-decoration:none;display:inline-block}
     { k:'climbing', label:'Climbing', group:'training', words:'climb climbing boulder bouldering rope wall grip gym grade' },
     { k:'benchmark', label:'Benchmark WOD', group:'training', words:'wod fran grace murph metcon karen wall ball wallball wall-ball test' },
     { k:'open', label:'CrossFit Open', group:'training', words:'open rank leaderboard' },
-    { k:'body', label:'Bodyweight / body fat', group:'body', words:'weight scale bf fat' }
+    { k:'body', label:'Bodyweight / body fat', group:'body', words:'weight scale bf fat' },
+    { k:'checkin', label:'Morning check-in', group:'body', words:'temperature temp fever sleep resting heart rate hr rhr pulse sick ill illness cold flu morning' }
   ].concat(Object.keys(MEASURES).map(function(f){ var m=MEASURES[f]; return { k:'m:'+f, label:m.label, group:m.group, words:m.words+' measure tape '+f.replace(/_/g,' ') }; }))
    .concat([{ k:'phase', label:'Phase', group:'settings', words:'foundation shape sharpen' }, { k:'goals', label:'Weekly goals', group:'settings', words:'sessions target' }]);
   var LOG_GROUPS = [['training','Training'],['body','Body'],['physique','Physique tape (Dashboard)'],['clothing','Clothing (Wardrobe)'],['settings','Settings']];
@@ -1508,8 +1531,66 @@ a.trk-btn{text-decoration:none;display:inline-block}
     var sec = k.indexOf('m:')===0 ? 'measure' : k;
     document.querySelectorAll('.trk-pane[data-pane="log"] [data-log]').forEach(function(el){ el.hidden = el.dataset.log!==sec; });
     if(sec==='measure') showMeasure(k.slice(2));
+    if(sec==='checkin') loadCheckin();
     renderLogChips();
   }
+  // ---- The morning check-in (#526/#527): one row a date (Saskatchewan's date), the resting HR is that day's resting_hr test ----
+  var ciEpisodes = [];
+  function reginaToday(){ return new Date(Date.now()-6*3600e3).toISOString().slice(0,10); }
+  var SYM = { above_neck:'above the neck', below_neck:'below the neck', both:'above and below the neck', unknown:'symptoms not noted' };
+  var FEV = { yes:'fever', no:'no fever', unknown:'fever not noted' };
+  async function loadCheckin(){
+    var dEl=document.getElementById('ciDate'); if(!dEl) return;
+    if(!dEl.value) dEl.value=reginaToday();
+    dEl.max=reginaToday();
+    var err=document.getElementById('ciErr'); err.style.display='none';
+    try{
+      var r=await Promise.all([api('GET','/checkin/'+dEl.value), api('GET','/illness-episodes')]);
+      var day=r[0]; ciEpisodes=(r[1]&&r[1].episodes)||[];
+      document.getElementById('ciTemp').value = day.temperature_c==null ? '' : day.temperature_c;
+      document.getElementById('ciSleep').value = day.sleep_hours==null ? '' : day.sleep_hours;
+      document.getElementById('ciRhr').value = day.resting_hr==null ? '' : day.resting_hr;
+      var sel=document.getElementById('ciEpisode');
+      // Episodes that cover the date (the open one, or one that ended on or after it).
+      var fits=ciEpisodes.filter(function(e){ return e.started_on<=dEl.value && (e.ended_on==null || e.ended_on>=dEl.value); });
+      sel.innerHTML='<option value="">None</option>'+fits.map(function(e){ return '<option value="'+e.id+'">'+esc('Since '+fmtDate(e.started_on)+', '+SYM[e.symptoms]+', '+FEV[e.fever])+'</option>'; }).join('');
+      sel.value = day.illness_episode_id==null ? '' : String(day.illness_episode_id);
+      renderEpisodes();
+    }catch(e){ err.textContent='Could not load: '+e.message; err.style.display='block'; }
+  }
+  function renderEpisodes(){
+    var el=document.getElementById('ciEpisodes'); if(!el) return;
+    el.innerHTML = ciEpisodes.length ? ciEpisodes.map(function(e){
+      return '<div class="ldg-row"><span class="ldg-l">'+esc(fmtDate(e.started_on)+' to '+(e.ended_on?fmtDate(e.ended_on):'now')+': '+SYM[e.symptoms]+', '+FEV[e.fever])+'</span>'+
+        (e.open ? '<button class="wk-undo" data-ie-end="'+e.id+'">ended today</button>' : '<button class="wk-undo" data-ie-open="'+e.id+'">not over</button>')+'</div>';
+    }).join('') : '<p class="trk-note">None recorded.</p>';
+  }
+  document.getElementById('ciDate').addEventListener('change', loadCheckin);
+  document.getElementById('ciSubmit').addEventListener('click', async function(){
+    var d=document.getElementById('ciDate').value||reginaToday(), err=document.getElementById('ciErr');
+    var val=function(id){ var v=document.getElementById(id).value.trim(); return v==='' ? null : Number(v); };
+    var body={ temperature_c: val('ciTemp'), sleep_hours: val('ciSleep'), illness_episode_id: val('ciEpisode') };
+    // An empty resting HR box leaves the reading as it is (it's removed only by deleting the test).
+    var rhr=val('ciRhr'); if(rhr!=null) body.resting_hr=rhr;
+    err.style.display='none';
+    try{ await api('PUT','/checkin/'+d, body); toast('Saved'); await loadCheckin(); }
+    catch(e){ err.textContent='Could not save: '+e.message; err.style.display='block'; }
+  });
+  document.getElementById('ieSubmit').addEventListener('click', async function(){
+    var start=document.getElementById('ieStart').value||reginaToday();
+    try{
+      await api('POST','/illness-episodes',{ started_on:start, symptoms:document.getElementById('ieSymptoms').value, fever:document.getElementById('ieFever').value });
+      toast('Episode started'); await loadCheckin();
+    }catch(e){ toast('Could not save: '+e.message); }
+  });
+  document.getElementById('ciEpisodes').addEventListener('click', async function(ev){
+    var b=ev.target.closest('[data-ie-end],[data-ie-open]'); if(!b) return;
+    try{
+      if(b.dataset.ieEnd) await api('PUT','/illness-episodes/'+b.dataset.ieEnd,{ ended_on: reginaToday() });
+      else await api('PUT','/illness-episodes/'+b.dataset.ieOpen,{ ended_on: null });
+      await loadCheckin();
+    }catch(e){ toast('Could not save: '+e.message); }
+  });
   function lastMeasure(f){
     if(f==='height') return cache.profile && cache.profile.height_in!=null ? { v: cache.profile.height_in, d: null } : null;
     for(var i=cache.measurements.length-1;i>=0;i--){

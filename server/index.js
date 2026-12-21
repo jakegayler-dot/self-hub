@@ -11,6 +11,7 @@ const { createCoachChatRouter } = require('./routes/coachChat');
 const { createWardrobeRouter, createWardrobeStore } = require('./routes/wardrobe');
 const { createExpeditionsRouter } = require('./routes/expeditions');
 const { createRoleRouter } = require('./routes/role');
+const { createCheckinRouter } = require('./routes/checkin');
 const { createSentinelPusher } = require('./lib/sentinel');
 const { createSentinelReadRouter } = require('./routes/sentinelRead');
 const { createSentinelActionsRouter, trackMountPaths } = require('./routes/sentinelActions');
@@ -52,6 +53,8 @@ app.use('/api/fitness', createRoleRouter({ pool }));
 app.use('/api/fitness', createExpeditionsRouter({ pool }));
 // The coaches to talk to (trainer, nutritionist): Sentinel thinks, Self Hub keeps the conversation and the memory.
 app.use('/api/fitness', createCoachChatRouter({ pool, workouts: workoutsRouter, nutrition: createNutritionStore(pool), wardrobe: createWardrobeStore(pool) }));
+// The morning check-in (temperature, sleep, resting HR, one row a date) and illness episodes (Andrew #526/#527).
+app.use('/api/fitness', createCheckinRouter({ pool }));
 // Read-only lookup API for Sentinel's voice agent (same Basic auth).
 app.use('/api/sentinel', createSentinelReadRouter({ pool }));
 // Sentinel API bridge: list every /api route and call any of them as the owner.
